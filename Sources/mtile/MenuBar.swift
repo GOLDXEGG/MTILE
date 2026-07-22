@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 
 /// A menu-bar icon "theme": one or more SF Symbol frames. Multiple frames +
@@ -31,6 +32,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var iconFrame = 0
     private var currentTheme: IconTheme?
 
+    // Animated custom image (e.g. GIF) state.
+    private var customFrames: [NSImage] = []
+    private var customDurations: [TimeInterval] = []
+    private var customFrameIdx = 0
+    private var customAnimTimer: Timer?
+
     init(manager: WindowManager) {
         self.manager = manager
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -43,6 +50,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         applyIcon(manager.menuIcon)
         manager.onActivity = { [weak self] in self?.iconTick() }
+        manager.onConfigReloaded = { [weak self] in
+            guard let self else { return }
+            self.applyIcon(self.manager.menuIcon)
+        }
     }
 
     // Refresh labels/checkmarks every time the menu opens.
@@ -81,7 +92,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        add(menu, "現在の設定を保存", #selector(saveConfig), key: "")
+        let autosave = NSMenuItem(title: "設定は自動保存されます", action: nil, keyEquivalent: "")
+        autosave.isEnabled = false
+        menu.addItem(autosave)
         add(menu, "設定ファイルを開く…", #selector(openConfig), key: "")
 
         menu.addItem(.separator())
@@ -115,7 +128,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func layoutMenu() -> NSMenu {
         let m = NSMenu()
-        for kind in [LayoutKind.masterStack, .bsp] {
+        for kind in [LayoutKind.masterStack, .bsp, .grid] {
             let item = NSMenuItem(title: kind.rawValue, action: #selector(pickLayout(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = kind.rawValue
@@ -166,7 +179,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
 
         m.addItem(.separator())
-        let customItem = NSMenuItem(title: "カスタム画像", action: #selector(pickIcon(_:)), keyEquivalent: "")
+        let customItem = NSMenuItem(title: "カスタム画像 / GIF", action: #selector(pickIcon(_:)), keyEquivalent: "")
         customItem.target = self
         customItem.representedObject = "custom"
         customItem.state = (current == "custom") ? .on : .off
@@ -209,10 +222,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         iconTimer?.invalidate()
         iconTimer = nil
         iconFrame = 0
+        stopCustomAnimation()
 
-        if key == "custom", let path = manager.customIconPath, let img = NSImage(contentsOfFile: path) {
+        if key == "custom", let path = manager.customIconPath {
             currentTheme = nil
-            setCustomImage(img)
+            // Animated (GIF / multi-frame) → play; otherwise draw a single frame.
+            if let (frames, durations) = Self.loadAnimatedFrames(path: path), frames.count > 1 {
+                startCustomAnimation(frames: frames, durations: durations)
+            } else if let img = NSImage(contentsOfFile: path) {
+                setCustomImage(img)
+            }
             return
         }
 
@@ -229,7 +248,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// Draw an imported image at menu-bar height, preserving aspect and color.
     private func setCustomImage(_ image: NSImage) {
-        guard let button = statusItem.button else { return }
+        statusItem.button?.image = resizeToBar(image)
+        statusItem.button?.title = ""
+    }
+
+    private func resizeToBar(_ image: NSImage) -> NSImage {
         let h: CGFloat = 18
         let w = image.size.height > 0 ? h * (image.size.width / image.size.height) : h
         let resized = NSImage(size: NSSize(width: w, height: h))
@@ -237,8 +260,67 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         image.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
         resized.unlockFocus()
         resized.isTemplate = false
-        button.image = resized
-        button.title = ""
+        return resized
+    }
+
+    // MARK: - animated custom image (GIF)
+
+    /// Extract frames + per-frame durations from an animated image file (GIF, etc.).
+    private static func loadAnimatedFrames(path: String) -> (frames: [NSImage], durations: [TimeInterval])? {
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let src = CGImageSourceCreateWithURL(url, nil) else { return nil }
+        let count = CGImageSourceGetCount(src)
+        guard count > 1 else { return nil }   // static image
+        var frames: [NSImage] = []
+        var durations: [TimeInterval] = []
+        for i in 0..<count {
+            guard let cg = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            frames.append(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+            durations.append(gifFrameDuration(src, i))
+        }
+        return frames.isEmpty ? nil : (frames, durations)
+    }
+
+    private static func gifFrameDuration(_ src: CGImageSource, _ index: Int) -> TimeInterval {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any],
+              let gif = props[kCGImagePropertyGIFDictionary] as? [CFString: Any] else { return 0.1 }
+        let unclamped = gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double
+        let clamped = gif[kCGImagePropertyGIFDelayTime] as? Double
+        let d = unclamped ?? clamped ?? 0.1
+        return d < 0.02 ? 0.1 : d   // clamp absurdly fast frames
+    }
+
+    private func startCustomAnimation(frames: [NSImage], durations: [TimeInterval]) {
+        customFrames = frames.map { resizeToBar($0) }
+        customDurations = durations
+        customFrameIdx = 0
+        showCustomFrame(0)
+        scheduleNextCustomFrame()
+    }
+
+    private func stopCustomAnimation() {
+        customAnimTimer?.invalidate()
+        customAnimTimer = nil
+        customFrames = []
+        customDurations = []
+        customFrameIdx = 0
+    }
+
+    private func showCustomFrame(_ i: Int) {
+        guard i < customFrames.count else { return }
+        statusItem.button?.image = customFrames[i]
+        statusItem.button?.title = ""
+    }
+
+    private func scheduleNextCustomFrame() {
+        guard !customFrames.isEmpty else { return }
+        let d = max(0.03, customDurations[customFrameIdx])
+        customAnimTimer = Timer.scheduledTimer(withTimeInterval: d, repeats: false) { [weak self] _ in
+            guard let self, !self.customFrames.isEmpty else { return }
+            self.customFrameIdx = (self.customFrameIdx + 1) % self.customFrames.count
+            self.showCustomFrame(self.customFrameIdx)
+            self.scheduleNextCustomFrame()
+        }
     }
 
     private func setSymbol(_ name: String) {
@@ -304,10 +386,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func importIcon() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .tiff, .pdf, .image]
+        panel.allowedContentTypes = [.png, .jpeg, .gif, .tiff, .pdf, .image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = "メニューバーに使う画像を選択(PNG・透過推奨)"
+        panel.message = "メニューバーに使う画像を選択(PNG・透過推奨、GIF はアニメ再生)"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if manager.setCustomIcon(fromFile: url) {

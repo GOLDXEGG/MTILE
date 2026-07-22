@@ -22,6 +22,12 @@ final class WindowManager {
 
     /// Fired after each successful tile — used by the menu bar to animate its icon.
     var onActivity: (() -> Void)?
+    /// Fired after config.json is reloaded from disk (external edit).
+    var onConfigReloaded: (() -> Void)?
+
+    private var pendingSave: DispatchWorkItem?
+    private var configWatch: DispatchSourceFileSystemObject?
+    private var configFD: Int32 = -1
 
     init(config: Config, target: DisplayInfo) {
         self.config = config
@@ -44,32 +50,38 @@ final class WindowManager {
     func setLayout(_ kind: LayoutKind) {
         layoutKind = kind
         config.layout = kind.rawValue
+        persistSoon()
         retileNow()
     }
 
     func setGap(_ value: Double) {
         config.gap = max(0, value)
+        persistSoon()
         retileNow()
     }
 
     func setOuterPadding(_ value: Double) {
         config.outerPadding = max(0, value)
+        persistSoon()
         retileNow()
     }
 
     func setMasterRatio(_ value: Double) {
         config.masterRatio = min(0.85, max(0.15, value))
+        persistSoon()
         retileNow()
     }
 
     func setTargetDisplay(uuid: String) {
         config.targetDisplayUUID = uuid
+        persistSoon()
         refreshTarget()
         retileNow()
     }
 
     func setMenuIcon(_ name: String) {
         config.menuIcon = name
+        persistSoon()
     }
 
     var customIconPath: String? { config.customIconPath }
@@ -88,6 +100,7 @@ final class WindowManager {
             try FileManager.default.copyItem(at: url, to: dest)
             config.customIconPath = dest.path
             config.menuIcon = "custom"
+            persistSoon()
             log("imported custom icon: \(dest.path)")
             return true
         } catch {
@@ -103,6 +116,7 @@ final class WindowManager {
         } else {
             config.ignoredApps.append(token)
         }
+        persistSoon()
         retileNow()
     }
 
@@ -147,6 +161,7 @@ final class WindowManager {
         for app in regularApps() {
             attachObserver(to: app.processIdentifier)
         }
+        startWatchingConfig()
         retileSoon()
     }
 
@@ -253,6 +268,63 @@ final class WindowManager {
     /// Re-read which display our UUID currently maps to (handles unplug/replug).
     func refreshTarget() {
         if let t = Display.resolveTarget(config) { target = t }
+    }
+
+    // MARK: - persistence (auto-save + external reload)
+
+    /// Debounced auto-save of deliberate settings changes to config.json.
+    private func persistSoon() {
+        pendingSave?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            do {
+                try self.config.save()
+                if self.configWatch == nil { self.startWatchingConfig() }  // file now exists
+            } catch {
+                log("auto-save failed: \(error)")
+            }
+        }
+        pendingSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    /// Watch config.json so external edits (e.g. via "設定ファイルを開く") apply live.
+    func startWatchingConfig() {
+        let path = Config.defaultPath.path
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        let fd = open(path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        configFD = fd
+        let src = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd, eventMask: [.write, .delete, .rename, .extend], queue: .main)
+        src.setEventHandler { [weak self] in self?.handleConfigFileEvent() }
+        src.setCancelHandler { [weak self] in
+            if let fd = self?.configFD, fd >= 0 { close(fd) }
+            self?.configFD = -1
+        }
+        src.resume()
+        configWatch = src
+    }
+
+    private func handleConfigFileEvent() {
+        reloadConfigFromDisk()
+        // Editors often replace the file (rename), so re-arm the watch on a fresh fd.
+        configWatch?.cancel()
+        configWatch = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.startWatchingConfig()
+        }
+    }
+
+    private func reloadConfigFromDisk() {
+        let (disk, ok) = Config.load()
+        guard ok, disk != config else { return }   // ignore our own writes / transient deletes
+        config = disk
+        layoutKind = LayoutKind(rawValue: disk.layout) ?? layoutKind
+        refreshTarget()
+        onConfigReloaded?()
+        retileNow()
+        log("reloaded config from disk")
     }
 
     // MARK: - core

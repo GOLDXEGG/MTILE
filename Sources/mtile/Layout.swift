@@ -3,11 +3,13 @@ import CoreGraphics
 enum LayoutKind: String {
     case masterStack = "master-stack"
     case bsp = "bsp"
+    case grid = "grid"
 
     var next: LayoutKind {
         switch self {
         case .masterStack: return .bsp
-        case .bsp: return .masterStack
+        case .bsp: return .grid
+        case .grid: return .masterStack
         }
     }
 }
@@ -35,7 +37,30 @@ enum Layout {
             return masterStack(count: count, field: field, gap: gap, masterRatio: masterRatio, weights: w)
         case .bsp:
             return bsp(count: count, field: field, gap: gap, weights: w)
+        case .grid:
+            return grid(count: count, field: field, gap: gap)
         }
+    }
+
+    // MARK: - grid (balanced, near-square cells)
+
+    private static func grid(count: Int, field: CGRect, gap: CGFloat) -> [CGRect] {
+        let cols = max(1, Int(Double(count).squareRoot().rounded(.up)))
+        let rows = (count + cols - 1) / cols   // integer ceil
+        let cellH = (field.height - gap * CGFloat(rows - 1)) / CGFloat(rows)
+
+        var rects: [CGRect] = []
+        for i in 0..<count {
+            let row = i / cols
+            // Last row may hold fewer items; stretch them to fill the width.
+            let itemsInRow = (row == rows - 1) ? (count - cols * (rows - 1)) : cols
+            let col = i - row * cols
+            let cellW = (field.width - gap * CGFloat(itemsInRow - 1)) / CGFloat(itemsInRow)
+            let x = field.minX + CGFloat(col) * (cellW + gap)
+            let y = field.minY + CGFloat(row) * (cellH + gap)
+            rects.append(CGRect(x: x, y: y, width: cellW, height: cellH))
+        }
+        return rects
     }
 
     // MARK: - master / stack

@@ -1,6 +1,6 @@
 import Foundation
 
-struct Config: Codable {
+struct Config: Codable, Equatable {
     /// UUID of the display to manage. Get it from `mtile list-displays`.
     /// If nil/empty, mtile falls back to the main display.
     var targetDisplayUUID: String?
