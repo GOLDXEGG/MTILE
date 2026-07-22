@@ -18,44 +18,75 @@ swift build -c release
 # 生成物: .build/release/mtile
 ```
 
-## インストール(重要な注意)
+## インストール
 
-`/opt/homebrew/bin` などにインストールするときは、**必ず一度削除してから**コピーしてください。
-`cp -f` で同じパスに上書きすると、カーネルのコード署名キャッシュ(旧 cdhash)と中身が食い違い、
-起動時に `zsh: killed`(SIGKILL)になります(ディスク上の署名は valid なのに殺される、が典型)。
+ビルドした実行ファイルを PATH の通った場所(例: `/opt/homebrew/bin`)へ入れると、
+どこからでも `mtile` コマンドで起動できます。
 
 ```sh
-rm -f /opt/homebrew/bin/mtile                    # ← inode を新しくするのが肝
+rm -f /opt/homebrew/bin/mtile                    # ← inode を新しくするのが肝(下記注意)
 cp .build/release/mtile /opt/homebrew/bin/mtile
 codesign --force --sign - --identifier mtile /opt/homebrew/bin/mtile
 ```
+
+> **⚠️ 上書きインストールの注意**: 既存の同名バイナリに `cp -f` で**上書き**すると、カーネルの
+> コード署名キャッシュ(旧 cdhash)と中身が食い違い、起動時に `zsh: killed`(SIGKILL)になります
+> (ディスク上の署名は valid なのに殺される、が典型)。再インストール時は**必ず一度 `rm` してから**
+> コピーし、`codesign` で署名し直してください。
+
+PATH に入れず、ビルド先から直接使う場合は以下のコマンドの `mtile` を `./.build/release/mtile` に読み替えてください。
 
 ## セットアップ
 
 1. 対象ディスプレイの UUID を調べる:
 
    ```sh
-   ./.build/release/mtile list-displays
+   mtile list-displays
    ```
 
 2. 設定ファイルの雛形を作る:
 
    ```sh
-   ./.build/release/mtile init-config
+   mtile init-config
    # -> ~/.config/mtile/config.json
    ```
 
 3. `~/.config/mtile/config.json` の `targetDisplayUUID` に、手順1で調べた UUID を貼る。
 
-4. 起動:
+4. 起動して権限を許可:
 
    ```sh
-   ./.build/release/mtile
+   mtile
    ```
 
    初回は **アクセシビリティ権限** を求められます。
    システム設定 → プライバシーとセキュリティ → アクセシビリティ で `mtile`(またはそれを起動した
    ターミナル)を許可し、再起動してください。
+
+## 起動と常駐
+
+用途に合わせて3通りの起動方法があります。
+
+```sh
+# 1) その場で起動(ターミナルを閉じると終了)
+mtile
+
+# 2) ターミナルを閉じても動かす(そのセッションかぎり常駐)
+nohup mtile > /tmp/mtile.log 2>&1 &
+
+# 3) ログイン時に自動起動して常駐(推奨・恒久)
+#    起動後、メニューバー ▦ →「ログイン時に自動起動」にチェック
+#    → ~/Library/LaunchAgents/com.mtile.agent.plist を作成。次回ログインから有効
+```
+
+| 方法 | ターミナルを閉じても動く | Mac 再起動後も自動起動 |
+|---|---|---|
+| 1) `mtile` | ❌ | ❌ |
+| 2) `nohup mtile … &` | ✅ | ❌ |
+| 3) ログイン時に自動起動 | ✅ | ✅ |
+
+> **二重起動について**: `mtile` を起動すると既存の mtile を自動終了し、最後の1つだけが残ります。
+> 常駐(方法3)と手動起動を混ぜると launchd の再起動と競合するので、**どちらか一方に統一**してください。
 
 ## 設定
 
