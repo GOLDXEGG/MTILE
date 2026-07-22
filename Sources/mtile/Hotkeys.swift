@@ -55,4 +55,7 @@ enum Key {
     static let k: UInt32 = 0x28
     static let p: UInt32 = 0x23
     static let ret: UInt32 = 0x24
+    static let num1: UInt32 = 0x12
+    static let num2: UInt32 = 0x13
+    static let num3: UInt32 = 0x14
 }

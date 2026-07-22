@@ -8,7 +8,7 @@ struct ShortcutInfo {
 enum Shortcuts {
     static let all: [ShortcutInfo] = [
         ShortcutInfo(keys: "⌘⌥R", action: "今すぐ再タイル"),
-        ShortcutInfo(keys: "⌘⌥Space", action: "レイアウト切替 (master-stack / bsp)"),
+        ShortcutInfo(keys: "⌘⌥1 / 2 / 3", action: "レイアウト切替 (master-stack / bsp / grid)"),
         ShortcutInfo(keys: "⌘⌥H / L", action: "マスター列を狭く / 広く"),
         ShortcutInfo(keys: "⌘⌥G", action: "サイズと位置をランダム"),
         ShortcutInfo(keys: "⌘⌥E", action: "均等・元の順に戻す"),

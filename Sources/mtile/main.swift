@@ -43,7 +43,7 @@ if args.contains("--help") || args.contains("-h") {
 
     Hotkeys (while running):
       Cmd+Alt+R          Re-tile now
-      Cmd+Alt+Space      Toggle layout (master-stack / bsp)
+      Cmd+Alt+1 / 2 / 3  Set layout (master-stack / bsp / grid)
       Cmd+Alt+H / L      Shrink / grow master column
       Cmd+Alt+G          Randomize window sizes AND positions (press again for a new mix)
       Cmd+Alt+E          Reset to even sizes / geometry order
@@ -79,6 +79,9 @@ if config.targetDisplayUUID == nil {
 }
 log("managing: \(target.name)  [\(target.uuid)]")
 
+SingleInstance.killOthers()           // avoid double-launch: newest instance wins
+usleep(150_000)                       // let the old instance release its menu-bar item
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)   // no Dock icon, menu-bar-less background agent
 
@@ -90,11 +93,15 @@ let menuBar = MenuBarController(manager: manager)   // menu-bar icon + dropdown
 let hotkeys = HotkeyManager()
 let mod = HotkeyManager.cmd | HotkeyManager.option
 hotkeys.register(keyCode: Key.r, modifiers: mod) { manager.retileNow() }
-hotkeys.register(keyCode: Key.space, modifiers: mod) { manager.toggleLayout() }
 hotkeys.register(keyCode: Key.h, modifiers: mod) { manager.adjustMasterRatio(by: -0.05) }
 hotkeys.register(keyCode: Key.l, modifiers: mod) { manager.adjustMasterRatio(by: 0.05) }
 hotkeys.register(keyCode: Key.g, modifiers: mod) { manager.randomizeSizes() }
 hotkeys.register(keyCode: Key.e, modifiers: mod) { manager.resetSizes() }
+
+// Direct layout selection
+hotkeys.register(keyCode: Key.num1, modifiers: mod) { manager.setLayout(.masterStack) }
+hotkeys.register(keyCode: Key.num2, modifiers: mod) { manager.setLayout(.bsp) }
+hotkeys.register(keyCode: Key.num3, modifiers: mod) { manager.setLayout(.grid) }
 
 // Keyboard window operations
 let modShift = mod | HotkeyManager.shift
