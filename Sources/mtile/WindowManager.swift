@@ -341,7 +341,7 @@ final class WindowManager {
         let frames = Layout.frames(
             kind: layoutKind,
             count: ordered.count,
-            area: target.bounds,
+            area: config.avoidsDockAndMenuBar ? target.visibleBounds : target.bounds,
             gap: CGFloat(config.gap),
             outerPadding: CGFloat(config.outerPadding),
             masterRatio: CGFloat(config.masterRatio),

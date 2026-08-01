@@ -7,12 +7,27 @@
     <string>com.mtile.agent</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/opt/homebrew/bin/mtile</string>
+        <!-- Sample: replace "YOUR_USERNAME". launchd does not expand ~, so the
+             path has to be absolute — the menu bar's "ログイン時に自動起動"
+             writes this file with the right path for you.
+
+             The .app copy, not /opt/homebrew/bin/mtile: only a bundle has a
+             CFBundleIdentifier, and without one TCC attributes the
+             Accessibility grant to the launching process instead of to mtile. -->
+        <string>/Users/YOUR_USERNAME/Applications/mtile.app/Contents/MacOS/mtile</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
+    <!-- Only restart on abnormal exit, and never faster than once a minute:
+         an unconditional KeepAlive turns any startup failure into a respawn
+         storm (one Accessibility prompt every 10s). -->
     <key>KeepAlive</key>
-    <true/>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
     <key>StandardOutPath</key>
     <string>/tmp/mtile.out.log</string>
     <key>StandardErrorPath</key>

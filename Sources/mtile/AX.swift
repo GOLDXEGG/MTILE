@@ -36,6 +36,44 @@ enum AX {
         return AXIsProcessTrustedWithOptions(options)
     }
 
+    /// Block until this process is trusted for the AX API.
+    ///
+    /// The system prompt is shown at most once per process: exiting and letting
+    /// launchd respawn us would put one dialog on screen per restart, so we stay
+    /// alive and poll silently instead (`AXIsProcessTrusted()` never prompts).
+    static func waitUntilTrusted(pollInterval: TimeInterval = 2) {
+        if ensureTrusted(prompt: true) { return }
+
+        // Inside an .app, point at the bundle — that is what System Settings
+        // wants dropped on it, not the executable buried in Contents/MacOS.
+        // Not argv[0] either: launched through PATH the shell passes a bare
+        // "mtile", which would resolve against the CWD and reveal nothing.
+        let binary = (Bundle.main.bundleIdentifier != nil
+            ? Bundle.main.bundleURL
+            : URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]))
+            .resolvingSymlinksInPath()
+        log("Accessibility permission is required.")
+        log("System Settings → Privacy & Security → Accessibility: switch on \"mtile\".")
+        log("If it is not listed, drag this file into the list: \(binary.path)")
+        log("Waiting for permission — mtile starts automatically once it is granted.")
+
+        // /opt/homebrew/bin is invisible in the file picker, so hand the user
+        // both halves of the task: the right settings pane, and the binary
+        // already selected in Finder for drag & drop.
+        openAccessibilitySettings()
+        NSWorkspace.shared.activateFileViewerSelecting([binary])
+
+        while !AXIsProcessTrusted() {
+            Thread.sleep(forTimeInterval: pollInterval)
+        }
+        log("Accessibility permission granted.")
+    }
+
+    private static func openAccessibilitySettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        NSWorkspace.shared.open(url)
+    }
+
     /// All windows belonging to an application element.
     static func windows(of app: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?

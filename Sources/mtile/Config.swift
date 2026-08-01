@@ -28,6 +28,12 @@ struct Config: Codable, Equatable {
     /// Path to an imported custom menu-bar image (used when menuIcon == "custom").
     var customIconPath: String?
 
+    /// Keep tiled windows clear of the Dock and the menu bar. Optional so that
+    /// configs written before this existed still decode; nil means enabled.
+    var avoidDockAndMenuBar: Bool?
+
+    var avoidsDockAndMenuBar: Bool { avoidDockAndMenuBar ?? true }
+
     static let `default` = Config(
         targetDisplayUUID: nil,
         layout: "master-stack",
@@ -39,7 +45,8 @@ struct Config: Codable, Equatable {
             "com.apple.finder"
         ],
         menuIcon: "rectangle.split.3x1",
-        customIconPath: nil
+        customIconPath: nil,
+        avoidDockAndMenuBar: true
     )
 
     static var defaultPath: URL {

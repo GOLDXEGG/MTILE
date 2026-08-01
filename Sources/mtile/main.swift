@@ -63,11 +63,7 @@ if !loadedFromDisk {
     log("no config found at \(Config.defaultPath.path) — using defaults (run 'mtile init-config' to create one)")
 }
 
-guard AX.ensureTrusted(prompt: true) else {
-    log("Accessibility permission is required.")
-    log("Grant it in: System Settings → Privacy & Security → Accessibility, then re-run mtile.")
-    exit(1)
-}
+AX.waitUntilTrusted()
 
 guard let target = Display.resolveTarget(config) else {
     log("Could not resolve a target display. Run 'mtile list-displays' and set targetDisplayUUID.")
@@ -112,6 +108,17 @@ hotkeys.register(keyCode: Key.k, modifiers: modShift) { manager.swapFocused(-1) 
 hotkeys.register(keyCode: Key.ret, modifiers: mod) { manager.moveFocusedToMaster() }
 hotkeys.register(keyCode: Key.f, modifiers: mod) { manager.toggleFloatingFocused() }
 hotkeys.register(keyCode: Key.p, modifiers: mod) { manager.togglePause() }
+
+// A newer instance terminates us with SIGTERM (see SingleInstance). Exiting 0
+// tells launchd that was an orderly shutdown, so KeepAlive does not respawn us
+// into a fight with the instance that just replaced us.
+signal(SIGTERM, SIG_IGN)
+let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termSource.setEventHandler {
+    log("received SIGTERM — exiting")
+    exit(0)
+}
+termSource.resume()
 
 log("mtile running. Cmd+Alt+R re-tile, Cmd+Alt+J/K focus, Cmd+Alt+Return master, Cmd+Alt+F float, Cmd+Alt+P pause. Ctrl+C to quit.")
 app.run()

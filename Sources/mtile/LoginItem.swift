@@ -20,13 +20,30 @@ enum LoginItem {
         enabled ? enable() : disable()
     }
 
+    /// The .app bundle's executable if we are running from inside one, since
+    /// only that copy has a TCC identity of its own; the bare binary would make
+    /// the agent depend on borrowing a terminal's Accessibility grant.
+    private static var agentExecutable: String {
+        Bundle.main.bundleIdentifier != nil
+            ? (Bundle.main.executablePath ?? defaultAppExecutable)
+            : defaultAppExecutable
+    }
+
+    private static var defaultAppExecutable: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Applications/mtile.app/Contents/MacOS/mtile").path
+    }
+
     private static func enable() -> Bool {
-        let exe = Bundle.main.executablePath ?? "/opt/homebrew/bin/mtile"
+        let exe = agentExecutable
         let plist: [String: Any] = [
             "Label": label,
             "ProgramArguments": [exe],
             "RunAtLoad": true,
-            "KeepAlive": true,
+            // Never an unconditional KeepAlive: any startup failure then becomes
+            // a respawn storm, one Accessibility prompt per restart.
+            "KeepAlive": ["SuccessfulExit": false],
+            "ThrottleInterval": 60,
             "ProcessType": "Interactive",
             "StandardOutPath": "/tmp/mtile.out.log",
             "StandardErrorPath": "/tmp/mtile.err.log",

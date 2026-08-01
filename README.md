@@ -8,33 +8,44 @@ Yabai / AeroSpace と同じく macOS の **Accessibility API** を使います�
 
 - 各ディスプレイを `CGDisplayCreateUUIDFromDisplayID` の **UUID** で識別
 - ウィンドウの中心座標が対象ディスプレイの `CGDisplayBounds`(= AX API と同じ座標系)内にあるものだけをタイル配置
+- 配置先は `NSScreen.visibleFrame`(Dock とメニューバーを除いた領域)。AppKit は左下原点・y 上向き、
+  AX は左上原点・y 下向きなので座標変換して使っています
 - ウィンドウの生成/破棄/フォーカス変化を AX オブザーバで監視して自動再配置
-- Dock アイコンを出さないバックグラウンドエージェント (`.accessory`)
+- Dock アイコンを出さないバックグラウンドエージェント (`LSUIElement` + `.accessory`)
 
-## ビルド
-
-```sh
-swift build -c release
-# 生成物: .build/release/mtile
-```
-
-## インストール
-
-ビルドした実行ファイルを PATH の通った場所(例: `/opt/homebrew/bin`)へ入れると、
-どこからでも `mtile` コマンドで起動できます。
+## ビルドとインストール
 
 ```sh
-rm -f /opt/homebrew/bin/mtile                    # ← inode を新しくするのが肝(下記注意)
-cp .build/release/mtile /opt/homebrew/bin/mtile
-codesign --force --sign - --identifier mtile /opt/homebrew/bin/mtile
+./Scripts/build.sh
 ```
+
+これ一発で、ビルド → 署名 → `.app` バンドル化 → 導入まで済みます。生成・配置されるもの:
+
+| パス | 用途 |
+|---|---|
+| `~/Applications/mtile.app` | **常駐用の本体**。アクセシビリティ権限はこれに紐付く |
+| `/opt/homebrew/bin/mtile` | CLI サブコマンド用(`list-displays` / `init-config`) |
+
+### なぜ .app バンドルが必要か
+
+素の Unix 実行ファイルは `CFBundleIdentifier` を持たないため、macOS の TCC がそれ自身を識別できず、
+アクセシビリティ権限が**起動した親プロセス(＝ターミナル)** に紐付きます。その結果:
+
+- ターミナルから起動したときだけ動く(ターミナルの権限を借りている)
+- launchd から起動した同一バイナリは永久に権限を得られない
+- システム設定のアクセシビシティ一覧に `mtile` 自体が出てこない
+
+`Info.plist`(`CFBundleIdentifier` + `LSUIElement`)を持つ署名済み `.app` にすることで mtile 自身が
+識別対象になり、ターミナル無しで権限が永続します。
 
 > **⚠️ 上書きインストールの注意**: 既存の同名バイナリに `cp -f` で**上書き**すると、カーネルの
 > コード署名キャッシュ(旧 cdhash)と中身が食い違い、起動時に `zsh: killed`(SIGKILL)になります
-> (ディスク上の署名は valid なのに殺される、が典型)。再インストール時は**必ず一度 `rm` してから**
-> コピーし、`codesign` で署名し直してください。
+> (ディスク上の署名は valid なのに殺される、が典型)。`Scripts/build.sh` は必ず `rm` してから
+> コピーし、`codesign` で署名し直すのでこの問題は起きません。
 
-PATH に入れず、ビルド先から直接使う場合は以下のコマンドの `mtile` を `./.build/release/mtile` に読み替えてください。
+> **⚠️ ad-hoc 署名の制約**: 署名が ad-hoc のため、**再ビルドのたびに cdhash が変わり
+> アクセシビリティ権限が外れます**。ビルド後は一度だけ許可し直してください。
+> Developer ID 署名にすればこの手間は無くなります。
 
 ## セットアップ
 
@@ -56,12 +67,16 @@ PATH に入れず、ビルド先から直接使う場合は以下のコマンド
 4. 起動して権限を許可:
 
    ```sh
-   mtile
+   open ~/Applications/mtile.app
    ```
 
-   初回は **アクセシビリティ権限** を求められます。
-   システム設定 → プライバシーとセキュリティ → アクセシビリティ で `mtile`(またはそれを起動した
-   ターミナル)を許可し、再起動してください。
+   初回は **アクセシビリティ権限** を求められます。このとき mtile が自動で
+   アクセシビリティの設定ペインを開き、Finder で `mtile.app` を選択状態にします
+   (`/opt/homebrew/bin` などは Finder の選択ダイアログから辿れないため)。
+   一覧の `mtile` をオンにするか、Finder の `mtile.app` を一覧にドラッグしてください。
+
+   mtile は権限が無くても終了せず、許可された瞬間に自動で動き出します。
+   終了して再起動する必要はありません。
 
 ## 起動と常駐
 
@@ -69,24 +84,25 @@ PATH に入れず、ビルド先から直接使う場合は以下のコマンド
 
 ```sh
 # 1) その場で起動(ターミナルを閉じると終了)
-mtile
+open ~/Applications/mtile.app
 
-# 2) ターミナルを閉じても動かす(そのセッションかぎり常駐)
-nohup mtile > /tmp/mtile.log 2>&1 &
-
-# 3) ログイン時に自動起動して常駐(推奨・恒久)
+# 2) ログイン時に自動起動して常駐(推奨・恒久)
 #    起動後、メニューバー ▦ →「ログイン時に自動起動」にチェック
 #    → ~/Library/LaunchAgents/com.mtile.agent.plist を作成。次回ログインから有効
+#    今すぐ有効化するなら:
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mtile.agent.plist
 ```
 
-| 方法 | ターミナルを閉じても動く | Mac 再起動後も自動起動 |
-|---|---|---|
-| 1) `mtile` | ❌ | ❌ |
-| 2) `nohup mtile … &` | ✅ | ❌ |
-| 3) ログイン時に自動起動 | ✅ | ✅ |
+LaunchAgent は `~/Applications/mtile.app/Contents/MacOS/mtile` を起動します。
+`/opt/homebrew/bin/mtile` を指すと、上記のとおり権限をターミナル頼みにしてしまうので使いません。
+
+> **⚠️ macOS の「ログイン項目」に実行ファイルを登録しないこと**
+> システム設定 → 一般 → ログイン項目に `/opt/homebrew/bin/mtile`(Unix 実行ファイル)を追加すると、
+> macOS はそれを**ターミナルで開いて実行**します。ログインのたびにターミナルの窓が開き、しかも
+> 権限はターミナル借用のままになります。常駐は LaunchAgent に一本化してください。
 
 > **二重起動について**: `mtile` を起動すると既存の mtile を自動終了し、最後の1つだけが残ります。
-> 常駐(方法3)と手動起動を混ぜると launchd の再起動と競合するので、**どちらか一方に統一**してください。
+> 終了させられた側は SIGTERM を受けて **exit 0** で抜けるので、launchd が再起動して殺し合いになることはありません。
 
 ## 設定
 
@@ -101,6 +117,11 @@ nohup mtile > /tmp/mtile.log 2>&1 &
 | `outerPadding` | 画面端との余白 (pt) | `8` | ✅ 外側の余白 |
 | `masterRatio` | マスター列の幅比率 (master-stack) | `0.55` | ✅ マスター比 |
 | `ignoredApps` | 触らないアプリ(bundle id か表示名) | Finder / System Settings | ⚠️ 設定ファイルで編集 |
+| `avoidDockAndMenuBar` | Dock とメニューバーを避けて配置する | `true` | ⚠️ 設定ファイルで編集 |
+
+`avoidDockAndMenuBar` を `false` にすると画面全体(`CGDisplayBounds`)にタイルします。Dock を自動非表示に
+していて隙間を詰めたい場合向けです。既定の `true` では Dock を左右どちらに置いても、自動非表示の
+切り替えをしても、再タイルのたびに追従します。
 
 ## メニューバーアイコン(設定 UI)
 
@@ -125,7 +146,7 @@ nohup mtile > /tmp/mtile.log 2>&1 &
 Dock にはアイコンを出さない常駐エージェント (`.accessory`) なので、操作はこのメニューバーアイコンかホットキーから行います。
 
 **二重起動防止**: `mtile` を起動すると、既存の mtile プロセス(同じ実行ファイル)を自動で終了させ、**最後に起動したものだけが残ります**。
-> 注意: 「ログイン時に自動起動」を ON にしていると launchd が常駐インスタンスを管理します。その状態で手動 `mtile` を起動すると、launchd 側が再起動して競合する場合があります。手動起動して使うなら自動起動は OFF がおすすめです。
+終了させられた側は SIGTERM を exit 0 として扱うため、launchd の `KeepAlive` は再起動をかけません。
 
 ## ホットキー(起動中)
 
