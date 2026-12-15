@@ -86,6 +86,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         pause.state = manager.isPaused ? .on : .off
         menu.addItem(pause)
 
+        let dragSwap = NSMenuItem(title: "ドラッグでタイルを入れ替え", action: #selector(toggleDragSwap), keyEquivalent: "")
+        dragSwap.target = self
+        dragSwap.state = manager.dragToSwap ? .on : .off
+        menu.addItem(dragSwap)
+
         menu.addItem(.separator())
 
         submenu(menu, "ショートカット一覧", shortcutsMenu())
@@ -373,6 +378,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func saveConfig() { manager.saveConfig() }
     @objc private func toggleLogin() { LoginItem.setEnabled(!LoginItem.isEnabled) }
     @objc private func togglePauseAction() { manager.togglePause() }
+    @objc private func toggleDragSwap() { manager.setDragToSwap(!manager.dragToSwap) }
 
     @objc private func pickIcon(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }

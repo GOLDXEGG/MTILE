@@ -17,5 +17,6 @@ enum Shortcuts {
         ShortcutInfo(keys: "⌘⌥Return", action: "フォーカス窓をマスターに昇格"),
         ShortcutInfo(keys: "⌘⌥F", action: "フロート化 / 解除"),
         ShortcutInfo(keys: "⌘⌥P", action: "タイリング一時停止 / 再開"),
+        ShortcutInfo(keys: "タイトルバーをドラッグ", action: "別のタイルに落として入れ替え"),
     ]
 }

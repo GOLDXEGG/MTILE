@@ -51,7 +51,11 @@ if args.contains("--help") || args.contains("-h") {
       Cmd+Alt+Shift+J/K  Swap focused window with next / previous
       Cmd+Alt+Return     Promote focused window to master
       Cmd+Alt+F          Float / un-float the focused window
-      Cmd+Alt+P          Pause / resume tiling
+      Cmd+Alt+P          Pause / resume automatic tiling (Cmd+Alt+R still works)
+
+    Mouse:
+      Drag a tiled window by its title bar onto another tile to swap them.
+      Dropping it anywhere else snaps it back into its tile.
     """)
     exit(0)
 }

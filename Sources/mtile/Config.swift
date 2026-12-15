@@ -34,6 +34,11 @@ struct Config: Codable, Equatable {
 
     var avoidsDockAndMenuBar: Bool { avoidDockAndMenuBar ?? true }
 
+    /// Drag a tiled window onto another tile to swap them. nil means enabled.
+    var dragToSwap: Bool?
+
+    var dragSwapEnabled: Bool { dragToSwap ?? true }
+
     static let `default` = Config(
         targetDisplayUUID: nil,
         layout: "master-stack",
@@ -46,7 +51,8 @@ struct Config: Codable, Equatable {
         ],
         menuIcon: "rectangle.split.3x1",
         customIconPath: nil,
-        avoidDockAndMenuBar: true
+        avoidDockAndMenuBar: true,
+        dragToSwap: true
     )
 
     static var defaultPath: URL {

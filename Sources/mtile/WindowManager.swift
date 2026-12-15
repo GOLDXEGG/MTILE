@@ -25,6 +25,21 @@ final class WindowManager {
     /// Fired after config.json is reloaded from disk (external edit).
     var onConfigReloaded: (() -> Void)?
 
+    // MARK: drag-to-swap state
+    /// Windows and the frames they were last tiled into, in slot order.
+    private var lastTiled: [(window: AXUIElement, frame: CGRect)] = []
+    private struct DragState {
+        let window: AXUIElement
+        let slot: Int
+        var moving = false
+        var lastPoll: TimeInterval = 0
+    }
+    private var drag: DragState?
+    /// A retile was requested while a window was held; run it on mouse-up.
+    private var retileDeferred = false
+    private var mouseMonitor: MouseMonitor?
+    private let dropHighlight = DropHighlight()
+
     private var pendingSave: DispatchWorkItem?
     private var configWatch: DispatchSourceFileSystemObject?
     private var configFD: Int32 = -1
@@ -162,6 +177,88 @@ final class WindowManager {
             attachObserver(to: app.processIdentifier)
         }
         startWatchingConfig()
+        mouseMonitor = MouseMonitor(
+            down: { [weak self] p in self?.mouseDown(at: p) },
+            dragged: { [weak self] p in self?.mouseDragged(at: p) },
+            up: { [weak self] p in self?.mouseUp(at: p) })
+        retileSoon()
+    }
+
+    // MARK: - drag a tile onto another tile to swap them
+
+    var dragToSwap: Bool { config.dragSwapEnabled }
+
+    func setDragToSwap(_ on: Bool) {
+        config.dragToSwap = on
+        persistSoon()
+    }
+
+    private func mouseDown(at p: CGPoint) {
+        drag = nil
+        guard !paused, config.dragSwapEnabled, lastTiled.count > 1,
+              let win = AX.window(at: p),
+              let slot = lastTiled.firstIndex(where: { CFEqual($0.window, win) }) else { return }
+        drag = DragState(window: win, slot: slot)
+    }
+
+    private func mouseDragged(at p: CGPoint) {
+        guard var d = drag else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - d.lastPoll > 1.0 / 30 else { return }   // AX calls are IPC: throttle
+        d.lastPoll = now
+        if !d.moving {
+            switch dragKind(d) {
+            case .moved: d.moving = true
+            case .resized: drag = nil; dropHighlight.hide(); flushDeferredRetile(); return
+            case .none: break
+            }
+        }
+        drag = d
+        guard d.moving else { return }
+        if let target = slot(at: p), target != d.slot {
+            dropHighlight.show(lastTiled[target].frame)
+        } else {
+            dropHighlight.hide()
+        }
+    }
+
+    private func mouseUp(at p: CGPoint) {
+        dropHighlight.hide()
+        guard let d = drag else { flushDeferredRetile(); return }
+        drag = nil
+        guard d.moving || dragKind(d) == .moved else { flushDeferredRetile(); return }
+
+        if let target = slot(at: p), target != d.slot {
+            var order = lastTiled.map { $0.window }
+            order.swapAt(d.slot, target)
+            randomOrder = order
+            log("swapped tile \(d.slot + 1) ↔ \(target + 1)")
+        }
+        // Swap, or snap back into place when dropped outside any other tile.
+        retileDeferred = false
+        retileNow()
+        AX.focus(d.window)
+    }
+
+    private enum DragKind { case none, moved, resized }
+
+    /// Compare a held window's live frame against the frame it was tiled into.
+    private func dragKind(_ d: DragState) -> DragKind {
+        guard d.slot < lastTiled.count,
+              let pos = AX.position(of: d.window), let size = AX.size(of: d.window) else { return .none }
+        let tiled = lastTiled[d.slot].frame
+        if abs(size.width - tiled.width) > 4 || abs(size.height - tiled.height) > 4 { return .resized }
+        if hypot(pos.x - tiled.minX, pos.y - tiled.minY) > 8 { return .moved }
+        return .none
+    }
+
+    private func slot(at p: CGPoint) -> Int? {
+        lastTiled.firstIndex { $0.frame.contains(p) }
+    }
+
+    private func flushDeferredRetile() {
+        guard retileDeferred else { return }
+        retileDeferred = false
         retileSoon()
     }
 
@@ -260,9 +357,12 @@ final class WindowManager {
         applyRandomOrder(to: managedWindows())
     }
 
+    /// Retile immediately. Called for deliberate user actions (Re-tile now,
+    /// layout/gap changes, swaps…), so it runs once even while paused; pause
+    /// only stops the automatic re-tiling driven by window events.
     func retileNow() {
         pendingRetile?.cancel()
-        retile()
+        retile(force: true)
     }
 
     /// Re-read which display our UUID currently maps to (handles unplug/replug).
@@ -329,11 +429,17 @@ final class WindowManager {
 
     // MARK: - core
 
-    private func retile() {
-        guard !paused else { return }
+    private func retile(force: Bool = false) {
+        guard force || !paused else { return }
+        // Clicking a window activates its app, which requests a retile; moving
+        // windows under a held mouse would fight the user's drag.
+        if drag != nil {
+            retileDeferred = true
+            return
+        }
         refreshTarget()
         let managed = managedWindows()
-        guard !managed.isEmpty else { return }
+        guard !managed.isEmpty else { lastTiled = []; return }
 
         let ordered = applyRandomOrder(to: managed)
         let weights = (randomWeights?.count == ordered.count) ? randomWeights : nil
@@ -351,6 +457,7 @@ final class WindowManager {
         for (window, frame) in zip(ordered, frames) {
             AX.setFrame(window, frame)
         }
+        lastTiled = zip(ordered, frames).map { (window: $0, frame: $1) }
         log("tiled \(ordered.count) window(s) on \(target.name) [\(layoutKind.rawValue)]")
         onActivity?()
     }
