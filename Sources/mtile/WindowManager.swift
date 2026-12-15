@@ -297,6 +297,15 @@ final class WindowManager {
     }
 
     /// Suspend/resume all tiling.
+    /// "Re-tile now": also lifts a pause, so tiling stays on afterwards.
+    func resumeAndRetile() {
+        if paused {
+            paused = false
+            log("tiling resumed")
+        }
+        retileNow()
+    }
+
     func togglePause() {
         paused.toggle()
         log(paused ? "tiling paused" : "tiling resumed")

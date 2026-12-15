@@ -373,7 +373,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func toggleLayout() { manager.toggleLayout() }
     @objc private func randomize() { manager.randomizeSizes() }
     @objc private func reset() { manager.resetSizes() }
-    @objc private func retile() { manager.retileNow() }
+    @objc private func retile() { manager.resumeAndRetile() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func saveConfig() { manager.saveConfig() }
     @objc private func toggleLogin() { LoginItem.setEnabled(!LoginItem.isEnabled) }

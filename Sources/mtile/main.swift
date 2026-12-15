@@ -42,7 +42,7 @@ if args.contains("--help") || args.contains("-h") {
     Config: \(Config.defaultPath.path)
 
     Hotkeys (while running):
-      Cmd+Alt+R          Re-tile now
+      Cmd+Alt+R          Re-tile now (also resumes tiling if paused)
       Cmd+Alt+1 / 2 / 3  Set layout (master-stack / bsp / grid)
       Cmd+Alt+H / L      Shrink / grow master column
       Cmd+Alt+G          Randomize window sizes AND positions (press again for a new mix)
@@ -51,7 +51,7 @@ if args.contains("--help") || args.contains("-h") {
       Cmd+Alt+Shift+J/K  Swap focused window with next / previous
       Cmd+Alt+Return     Promote focused window to master
       Cmd+Alt+F          Float / un-float the focused window
-      Cmd+Alt+P          Pause / resume automatic tiling (Cmd+Alt+R still works)
+      Cmd+Alt+P          Pause / resume automatic tiling
 
     Mouse:
       Drag a tiled window by its title bar onto another tile to swap them.
@@ -92,7 +92,7 @@ let menuBar = MenuBarController(manager: manager)   // menu-bar icon + dropdown
 
 let hotkeys = HotkeyManager()
 let mod = HotkeyManager.cmd | HotkeyManager.option
-hotkeys.register(keyCode: Key.r, modifiers: mod) { manager.retileNow() }
+hotkeys.register(keyCode: Key.r, modifiers: mod) { manager.resumeAndRetile() }
 hotkeys.register(keyCode: Key.h, modifiers: mod) { manager.adjustMasterRatio(by: -0.05) }
 hotkeys.register(keyCode: Key.l, modifiers: mod) { manager.adjustMasterRatio(by: 0.05) }
 hotkeys.register(keyCode: Key.g, modifiers: mod) { manager.randomizeSizes() }
