@@ -38,7 +38,12 @@ final class HotkeyManager {
         handlers[id] = handler
         let hkID = EventHotKeyID(signature: OSType(0x4D544C45), id: id) // 'MTLE'
         var ref: EventHotKeyRef?
-        RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(keyCode, modifiers, hkID, GetApplicationEventTarget(), 0, &ref)
+        if status != noErr {
+            // Usually another app already owns this key combination.
+            handlers[id] = nil
+            log("could not register hotkey (key code \(keyCode), modifiers \(modifiers)): OSStatus \(status) — is another app using it?")
+        }
     }
 }
 

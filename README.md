@@ -89,6 +89,7 @@ open ~/Applications/mtile.app
 # 2) ログイン時に自動起動して常駐(推奨・恒久)
 #    起動後、メニューバー ▦ →「ログイン時に自動起動」にチェック
 #    → ~/Library/LaunchAgents/com.mtile.agent.plist を作成。次回ログインから有効
+#    → ログは ~/Library/Logs/mtile/mtile.err.log(自分だけが読み書きできる場所)
 #    今すぐ有効化するなら:
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mtile.agent.plist
 ```
@@ -118,6 +119,11 @@ LaunchAgent は `~/Applications/mtile.app/Contents/MacOS/mtile` を起動しま�
 | `masterRatio` | マスター列の幅比率 (master-stack) | `0.55` | ✅ マスター比 |
 | `ignoredApps` | 触らないアプリ(bundle id か表示名) | Finder / System Settings | ⚠️ 設定ファイルで編集 |
 | `avoidDockAndMenuBar` | Dock とメニューバーを避けて配置する | `true` | ⚠️ 設定ファイルで編集 |
+| `skipSingleWindow` | ウィンドウが1枚のときはタイルしない | `true` | ✅ ウィンドウ1枚のときはタイルしない |
+
+`skipSingleWindow` が `true`(既定)のとき、対象ディスプレイのウィンドウが1枚だけなら mtile は何もしません。
+1枚をタイルしても画面いっぱいに広げるだけで、手で決めたサイズと位置が毎回潰れてしまうためです。
+常に最大化したい場合は `false`(またはメニューのチェックを外す)にしてください。
 
 `avoidDockAndMenuBar` を `false` にすると画面全体(`CGDisplayBounds`)にタイルします。Dock を自動非表示に
 していて隙間を詰めたい場合向けです。既定の `true` では Dock を左右どちらに置いても、自動非表示の

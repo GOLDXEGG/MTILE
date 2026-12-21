@@ -34,8 +34,15 @@ enum LoginItem {
             .appendingPathComponent("Applications/mtile.app/Contents/MacOS/mtile").path
     }
 
+    /// ~/Library/Logs/mtile — private to this user. launchd does not create
+    /// missing log directories, so enable() makes it.
+    static var logDir: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/mtile")
+    }
+
     private static func enable() -> Bool {
         let exe = agentExecutable
+        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
         let plist: [String: Any] = [
             "Label": label,
             "ProgramArguments": [exe],
@@ -45,8 +52,10 @@ enum LoginItem {
             "KeepAlive": ["SuccessfulExit": false],
             "ThrottleInterval": 60,
             "ProcessType": "Interactive",
-            "StandardOutPath": "/tmp/mtile.out.log",
-            "StandardErrorPath": "/tmp/mtile.err.log",
+            // Not /tmp: anyone on the Mac can write there, so another account
+            // could pre-plant a symlink and redirect our log into one of our files.
+            "StandardOutPath": logDir.appendingPathComponent("mtile.out.log").path,
+            "StandardErrorPath": logDir.appendingPathComponent("mtile.err.log").path,
         ]
         do {
             try FileManager.default.createDirectory(

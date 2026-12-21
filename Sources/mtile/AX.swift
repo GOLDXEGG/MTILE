@@ -42,7 +42,15 @@ enum AX {
     /// launchd respawn us would put one dialog on screen per restart, so we stay
     /// alive and poll silently instead (`AXIsProcessTrusted()` never prompts).
     static func waitUntilTrusted(pollInterval: TimeInterval = 2) {
-        if ensureTrusted(prompt: true) { return }
+        // After a re-exec (below) the user has already seen the prompt.
+        let reexeced = ProcessInfo.processInfo.environment[reexecEnv] != nil
+        unsetenv(reexecEnv)
+        if ensureTrusted(prompt: !reexeced) { return }
+        if reexeced {
+            log("Still no Accessibility permission after the list changed — waiting.")
+            waitForTrustChange(pollInterval: pollInterval)
+            return
+        }
 
         // Inside an .app, point at the bundle — that is what System Settings
         // wants dropped on it, not the executable buried in Contents/MacOS.
@@ -63,10 +71,47 @@ enum AX {
         openAccessibilitySettings()
         NSWorkspace.shared.activateFileViewerSelecting([binary])
 
+        waitForTrustChange(pollInterval: pollInterval)
+    }
+
+    private static let reexecEnv = "MTILE_AX_REEXEC"
+
+    /// Poll for the grant, and react to the system's "accessibility list
+    /// changed" broadcast. A process that started untrusted does not always see
+    /// a later grant (AXIsProcessTrusted keeps answering false until restart),
+    /// so on that broadcast we re-exec ourselves: same pid, so launchd keeps
+    /// tracking us, and a fresh process that reads the new TCC state.
+    private static func waitForTrustChange(pollInterval: TimeInterval) {
+        var listChanged = false
+        let token = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: nil
+        ) { _ in listChanged = true }
+        defer { DistributedNotificationCenter.default().removeObserver(token) }
+
         while !AXIsProcessTrusted() {
-            Thread.sleep(forTimeInterval: pollInterval)
+            // Run the loop (not sleep) so the distributed notification arrives.
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(pollInterval))
+            if listChanged {
+                listChanged = false
+                // TCC writes the change a moment after the broadcast.
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(1))
+                if AXIsProcessTrusted() { break }
+                reexec()
+            }
         }
         log("Accessibility permission granted.")
+    }
+
+    private static func reexec() {
+        guard let exe = Bundle.main.executablePath else { return }
+        log("Accessibility list changed — restarting to pick up the new permission.")
+        setenv(reexecEnv, "1", 1)
+        var argv: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) }
+        argv.append(nil)
+        execv(exe, argv)
+        // Only reached if execv failed: keep waiting in this process.
+        unsetenv(reexecEnv)
+        log("re-exec failed (errno \(errno)); still waiting for permission.")
     }
 
     private static func openAccessibilitySettings() {

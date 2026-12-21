@@ -91,6 +91,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         dragSwap.state = manager.dragToSwap ? .on : .off
         menu.addItem(dragSwap)
 
+        let soloItem = NSMenuItem(title: "ウィンドウ1枚のときはタイルしない",
+                                  action: #selector(toggleSkipSingleWindow), keyEquivalent: "")
+        soloItem.target = self
+        soloItem.state = manager.skipSingleWindow ? .on : .off
+        menu.addItem(soloItem)
+
         menu.addItem(.separator())
 
         submenu(menu, "ショートカット一覧", shortcutsMenu())
@@ -379,6 +385,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func toggleLogin() { LoginItem.setEnabled(!LoginItem.isEnabled) }
     @objc private func togglePauseAction() { manager.togglePause() }
     @objc private func toggleDragSwap() { manager.setDragToSwap(!manager.dragToSwap) }
+    @objc private func toggleSkipSingleWindow() { manager.setSkipSingleWindow(!manager.skipSingleWindow) }
 
     @objc private func pickIcon(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
@@ -424,8 +431,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openConfig() {
         let path = Config.defaultPath
         if !FileManager.default.fileExists(atPath: path.path) {
-            try? Config.writeDefault()
+            // Write what is in effect now, not the stock defaults, so opening
+            // the file does not silently revert settings changed this session.
+            if !manager.saveConfig() { try? Config.writeDefault() }
         }
+        manager.ensureWatchingConfig()   // edits to a just-created file must apply too
         NSWorkspace.shared.open(path)
     }
 }

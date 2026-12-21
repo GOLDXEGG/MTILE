@@ -29,8 +29,8 @@
     <key>ThrottleInterval</key>
     <integer>60</integer>
     <key>StandardOutPath</key>
-    <string>/tmp/mtile.out.log</string>
+    <string>/Users/YOUR_USERNAME/Library/Logs/mtile/mtile.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/mtile.err.log</string>
+    <string>/Users/YOUR_USERNAME/Library/Logs/mtile/mtile.err.log</string>
 </dict>
 </plist>

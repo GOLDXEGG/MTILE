@@ -15,8 +15,10 @@ final class MouseMonitor {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let handle: (NSEvent) -> Void = { event in
             // CGEvent locations are already in the AX coordinate space
-            // (top-left origin of the primary display, y down).
-            let p = CGEvent(source: nil)?.location ?? .zero
+            // (top-left origin of the primary display, y down). Use the
+            // event's own location: monitors run asynchronously, and the
+            // live cursor may already be elsewhere by the time we get here.
+            guard let p = event.cgEvent?.location ?? CGEvent(source: nil)?.location else { return }
             switch event.type {
             case .leftMouseDown: down(p)
             case .leftMouseDragged: dragged(p)
@@ -82,14 +84,21 @@ final class DropHighlight {
 }
 
 extension AX {
+    /// How long one AX query on the mouse path may block mtile's main thread.
+    /// The default (~6 s) would freeze mtile on every click on a hung app.
+    static let mouseTimeout: Float = 0.15
+
     /// The window under a point (AX coordinates), via the system-wide element.
+    /// The returned window carries a short messaging timeout, so later
+    /// position/size polls during the drag cannot stall either.
     static func window(at point: CGPoint) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
-        // Never let an unresponsive app stall the mouse handler.
-        AXUIElementSetMessagingTimeout(system, 0.15)
+        AXUIElementSetMessagingTimeout(system, mouseTimeout)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
               let element = hit else { return nil }
+        // The timeout belongs to each element ref, not to the app: set it again.
+        AXUIElementSetMessagingTimeout(element, mouseTimeout)
 
         var role: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
@@ -99,6 +108,8 @@ extension AX {
         var win: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &win) == .success,
               let w = win, CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
-        return (w as! AXUIElement)
+        let window = w as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, mouseTimeout)
+        return window
     }
 }

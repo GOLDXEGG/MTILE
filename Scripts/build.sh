@@ -36,15 +36,17 @@ cp Scripts/Info.plist "$APP/Contents/Info.plist"
 # so it can reappear between clearing it and signing — which codesign refuses
 # to sign ("resource fork, Finder information, or similar detritus not
 # allowed"). Retry once after clearing again if the first attempt hits that.
+# Private temp file (mktemp), not a fixed name in the world-writable /tmp.
+SIGN_ERR=$(mktemp)
 xattr -cr "$APP"
-if ! codesign --force --deep --sign - --identifier com.mtile.app "$APP" 2>/tmp/mtile-codesign-err; then
-    cat /tmp/mtile-codesign-err >&2
+if ! codesign --force --deep --sign - --identifier com.mtile.app "$APP" 2>"$SIGN_ERR"; then
+    cat "$SIGN_ERR" >&2
     echo "codesign failed, likely the FinderInfo race above — clearing xattrs and retrying once" >&2
     sleep 1
     xattr -cr "$APP"
     codesign --force --deep --sign - --identifier com.mtile.app "$APP"
 fi
-rm -f /tmp/mtile-codesign-err
+rm -f "$SIGN_ERR"
 
 # Install. Both destinations are replaced rather than overwritten in place: an
 # in-place write keeps the old inode, and with it the kernel's cached cdhash.

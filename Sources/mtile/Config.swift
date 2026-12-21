@@ -39,6 +39,12 @@ struct Config: Codable, Equatable {
 
     var dragSwapEnabled: Bool { dragToSwap ?? true }
 
+    /// Leave a lone window alone instead of resizing it to fill the screen.
+    /// nil means enabled.
+    var skipSingleWindow: Bool?
+
+    var skipsSingleWindow: Bool { skipSingleWindow ?? true }
+
     static let `default` = Config(
         targetDisplayUUID: nil,
         layout: "master-stack",
@@ -52,7 +58,8 @@ struct Config: Codable, Equatable {
         menuIcon: "rectangle.split.3x1",
         customIconPath: nil,
         avoidDockAndMenuBar: true,
-        dragToSwap: true
+        dragToSwap: true,
+        skipSingleWindow: true
     )
 
     static var defaultPath: URL {

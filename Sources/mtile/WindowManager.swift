@@ -31,6 +31,10 @@ final class WindowManager {
     private struct DragState {
         let window: AXUIElement
         let slot: Int
+        /// The window's frame when the button went down. Moves and resizes are
+        /// measured from here, not from the tile: apps may sit slightly off
+        /// their tile (Terminal snaps to its character grid, others clamp).
+        let start: CGRect
         var moving = false
         var lastPoll: TimeInterval = 0
     }
@@ -193,15 +197,35 @@ final class WindowManager {
         persistSoon()
     }
 
+    var skipSingleWindow: Bool { config.skipsSingleWindow }
+
+    func setSkipSingleWindow(_ on: Bool) {
+        config.skipSingleWindow = on
+        persistSoon()
+        retileNow()
+    }
+
     private func mouseDown(at p: CGPoint) {
         drag = nil
         guard !paused, config.dragSwapEnabled, lastTiled.count > 1,
               let win = AX.window(at: p),
-              let slot = lastTiled.firstIndex(where: { CFEqual($0.window, win) }) else { return }
-        drag = DragState(window: win, slot: slot)
+              let slot = lastTiled.firstIndex(where: { CFEqual($0.window, win) }),
+              let pos = AX.position(of: win), let size = AX.size(of: win) else { return }
+        drag = DragState(window: win, slot: slot, start: CGRect(origin: pos, size: size))
+    }
+
+    /// A drag whose mouse-up we never saw (e.g. swallowed by secure input)
+    /// must not keep tiling deferred: drop it once the button is up again.
+    @discardableResult
+    private func clearStaleDrag() -> Bool {
+        guard drag != nil, NSEvent.pressedMouseButtons & 1 == 0 else { return false }
+        drag = nil
+        dropHighlight.hide()
+        return true
     }
 
     private func mouseDragged(at p: CGPoint) {
+        if clearStaleDrag() { flushDeferredRetile(); return }
         guard var d = drag else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - d.lastPoll > 1.0 / 30 else { return }   // AX calls are IPC: throttle
@@ -242,13 +266,11 @@ final class WindowManager {
 
     private enum DragKind { case none, moved, resized }
 
-    /// Compare a held window's live frame against the frame it was tiled into.
+    /// Compare a held window's live frame against its frame at mouse-down.
     private func dragKind(_ d: DragState) -> DragKind {
-        guard d.slot < lastTiled.count,
-              let pos = AX.position(of: d.window), let size = AX.size(of: d.window) else { return .none }
-        let tiled = lastTiled[d.slot].frame
-        if abs(size.width - tiled.width) > 4 || abs(size.height - tiled.height) > 4 { return .resized }
-        if hypot(pos.x - tiled.minX, pos.y - tiled.minY) > 8 { return .moved }
+        guard let pos = AX.position(of: d.window), let size = AX.size(of: d.window) else { return .none }
+        if abs(size.width - d.start.width) > 4 || abs(size.height - d.start.height) > 4 { return .resized }
+        if hypot(pos.x - d.start.minX, pos.y - d.start.minY) > 8 { return .moved }
         return .none
     }
 
@@ -296,7 +318,6 @@ final class WindowManager {
         retileNow()
     }
 
-    /// Suspend/resume all tiling.
     /// "Re-tile now": also lifts a pause, so tiling stays on afterwards.
     func resumeAndRetile() {
         if paused {
@@ -306,6 +327,7 @@ final class WindowManager {
         retileNow()
     }
 
+    /// Suspend/resume all tiling.
     func togglePause() {
         paused.toggle()
         log(paused ? "tiling paused" : "tiling resumed")
@@ -397,6 +419,12 @@ final class WindowManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
     }
 
+    /// Start watching config.json if that is not already happening — e.g. the
+    /// file was only just created by "設定ファイルを開く".
+    func ensureWatchingConfig() {
+        if configWatch == nil { startWatchingConfig() }
+    }
+
     /// Watch config.json so external edits (e.g. via "設定ファイルを開く") apply live.
     func startWatchingConfig() {
         let path = Config.defaultPath.path
@@ -442,6 +470,7 @@ final class WindowManager {
         guard force || !paused else { return }
         // Clicking a window activates its app, which requests a retile; moving
         // windows under a held mouse would fight the user's drag.
+        clearStaleDrag()
         if drag != nil {
             retileDeferred = true
             return
@@ -449,6 +478,15 @@ final class WindowManager {
         refreshTarget()
         let managed = managedWindows()
         guard !managed.isEmpty else { lastTiled = []; return }
+
+        // A lone window is left exactly as the user placed it. Tiling one
+        // window only ever means blowing it up to fill the whole display,
+        // which is rarely what is wanted — and it fights with manually sized
+        // windows every time the second one is closed.
+        if managed.count == 1, config.skipsSingleWindow {
+            lastTiled = []
+            return
+        }
 
         let ordered = applyRandomOrder(to: managed)
         let weights = (randomWeights?.count == ordered.count) ? randomWeights : nil
