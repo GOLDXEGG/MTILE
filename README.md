@@ -201,6 +201,18 @@ Dock にはアイコンを出さない常駐エージェント (`.accessory`) �
 - **タイリングを一時停止**(`Cmd+Alt+P`)
 - **ドラッグでタイルを入れ替え** — ドラッグ&ドロップによる入れ替えのオン / オフ
 
+## アンインストール
+
+```sh
+./Scripts/uninstall.sh          # 確認しながら消す(設定ファイルを消すかも聞く)
+./Scripts/uninstall.sh --yes    # 本体だけ消す(~/.config/mtile は残す)
+./Scripts/uninstall.sh --all    # 設定ファイルも含めて全部消す
+```
+
+ログイン時の自動起動(`~/Library/LaunchAgents/com.mtile.agent.plist`)を外して mtile を止め、
+`~/Applications/mtile.app`・`/opt/homebrew/bin/mtile`・アクセシビリティ権限・ログ(`~/Library/Logs/mtile`)を消します。
+ウィンドウは今の位置のまま残ります。
+
 ## ライセンス
 
 [MIT License](LICENSE) で公開しています。
